@@ -1,0 +1,4 @@
+interface:
+  display_name: "安装大鼠桌宠"
+  short_description: "一键安装、验证并安全恢复完整的大鼠九组动画桌宠资源包"
+  default_prompt: "使用 $install-dashu-pet 安装并验证大鼠桌宠。"
