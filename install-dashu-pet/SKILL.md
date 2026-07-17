@@ -35,12 +35,34 @@ Install the exact approved Dashu pet package bundled with this skill. Do not reg
 
 6. Tell the user to refresh or restart Codex if Dashu does not immediately appear in the pet picker.
 
+## Optional Idle-Speed Patch
+
+Codex normally multiplies the idle row's frame durations by `6`, which is suitable for subtle breathing animations but makes Dashu's dance idle look unusually slow. This patch is optional and must never run as part of ordinary pet installation.
+
+Only after the user explicitly asks to speed up idle playback and accepts that the change affects every pet, modifies the signed Codex application, and may be overwritten by an app update, run:
+
+```bash
+python3 <skill-dir>/scripts/patch_idle_speed.py --apply
+python3 <skill-dir>/scripts/patch_idle_speed.py --verify
+```
+
+The patch changes one equal-length byte sequence inside the macOS `app.asar`, preserves the archive header and offsets, and creates a timestamped backup under `~/.codex/backups/chatgpt-app/`. Report that backup path. Tell the user to restart Codex to load the new multiplier.
+
+To restore the original `6x` multiplier, use the exact backup reported by the apply command:
+
+```bash
+python3 <skill-dir>/scripts/patch_idle_speed.py --restore /absolute/path/to/backup/app.asar
+```
+
+Do not attempt the patch when verification reports an unsupported Codex build. Do not remove quarantine metadata, bypass Gatekeeper, or silently re-sign the application.
+
 ## Safety and Fidelity
 
 - Treat `assets/dashu/pet.json` and `assets/dashu/spritesheet.webp` as immutable release assets.
 - Never install from the original MP4 files or rebuild the atlas when the user only asks to obtain Dashu.
 - Never overwrite a different existing package without explicit approval.
 - Keep backups beside the pets directory and report their paths.
+- Treat the idle-speed patch as an explicit, separate app modification; never apply it merely because Dashu was installed.
 - Do not claim that the bundled character art is licensed for redistribution. Before publishing or sharing this skill outside the user's own devices, remind the publisher to confirm permission for every source image and video.
 
 ## Output
