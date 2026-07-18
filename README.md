@@ -27,6 +27,28 @@ Skill 安装完成后，新建一个 Codex 任务并输入：
 
 如果安装后没有立即显示，请刷新或重新启动 Codex。
 
+## 可选：平滑待机并持续显示工作状态
+
+Codex 默认会把待机动画的帧时长放大 `6` 倍，而且六帧本身使用不均匀的 `280、110、110、140、140、320ms`，因此大鼠的舞动待机会又慢又顿。任务执行动画默认播放三轮后还会回到待机，即使任务仍在运行。
+
+确认愿意修改本机 Codex 应用、并理解该设置会影响所有桌宠后，可运行：
+
+```bash
+python3 install-dashu-pet/scripts/patch_idle_speed.py --apply
+python3 install-dashu-pet/scripts/patch_idle_speed.py --verify
+```
+
+补丁会把待机改成与工作动画相同的节奏（前五帧 `120ms`、收尾帧 `220ms`）、把倍率改成 `1`，并让工作动画在任务运行/思考期间持续循环，不再自动切回待机。执行前会在 `~/.codex/backups/chatgpt-app/` 备份原始 `app.asar`。修改后需要重启 Codex。
+
+恢复时使用应用补丁命令返回的备份路径：
+
+```bash
+python3 install-dashu-pet/scripts/patch_idle_speed.py \
+  --restore /absolute/path/to/backup/app.asar
+```
+
+注意：这是非官方运行时补丁，会影响所有桌宠，可能使应用的代码签名校验显示为已修改，并会在 Codex 更新或重新安装后失效。脚本不会绕过 Gatekeeper，也不会自动重签名应用。
+
 ## 仓库结构
 
 ```text
@@ -38,7 +60,8 @@ install-dashu-pet/
 │       ├── pet.json
 │       └── spritesheet.webp
 └── scripts/
-    └── install_dashu_pet.py
+    ├── install_dashu_pet.py
+    └── patch_idle_speed.py
 ```
 
 ## 更新

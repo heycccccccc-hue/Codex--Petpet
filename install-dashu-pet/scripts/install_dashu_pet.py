@@ -15,7 +15,7 @@ from datetime import datetime
 
 
 PET_ID = "dashu"
-EXPECTED_SHEET_SHA256 = "adce4996ee4c1762be886a2dfcd34d8000bd14225b6a46fd48a627988abca217"
+EXPECTED_SHEET_SHA256 = "5bdbc8b1a43e4671bd324ce75692f104360b6fee6268d72fa6489225ed7ac306"
 REQUIRED_JSON = {
     "id": PET_ID,
     "displayName": "大鼠",
