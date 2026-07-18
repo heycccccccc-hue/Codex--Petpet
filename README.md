@@ -2,16 +2,24 @@
 
 一键安装“大鼠”动画桌宠到 Codex。Skill 内置已经制作完成的桌宠资源，使用者不需要重新提供图片或视频。
 
-## 安装
+## 安装步骤
 
-在 Codex 中输入：
+只下载 ZIP 或克隆仓库不会自动安装桌宠。请在 Codex 中依次完成下面两步。
+
+### 第一步：安装大鼠 Skill
+
+新建一个 Codex 任务并输入：
 
 ```text
 使用 $skill-installer 从下面的 GitHub 地址安装：
-https://github.com/heycccccccc-hue/Codex--Petpet/tree/main/install-dashu-pet
+https://github.com/heycccccccc-hue/Codex-Pet-dashu/tree/main/install-dashu-pet
 ```
 
-Skill 安装完成后，新建一个 Codex 任务并输入：
+安装完成后，该 Skill 会从下一轮任务开始可用。
+
+### 第二步：安装大鼠桌宠
+
+新建一个 Codex 任务并输入：
 
 ```text
 使用 $install-dashu-pet 安装大鼠桌宠
@@ -25,13 +33,19 @@ Skill 安装完成后，新建一个 Codex 任务并输入：
 - 发现同名但不同的桌宠时停止覆盖
 - 经用户明确允许后，备份旧版本再安装
 
-如果安装后没有立即显示，请刷新或重新启动 Codex。
+如果安装后没有立即显示，请完全退出并重新启动 Codex，然后在桌宠选择器中选择“大鼠”。
 
 ## 可选：平滑待机并持续显示工作状态
 
 Codex 默认会把待机动画的帧时长放大 `6` 倍，而且六帧本身使用不均匀的 `280、110、110、140、140、320ms`，因此大鼠的舞动待机会又慢又顿。任务执行动画默认播放三轮后还会回到待机，即使任务仍在运行。
 
-确认愿意修改本机 Codex 应用、并理解该设置会影响所有桌宠后，可运行：
+这不是普通桌宠安装的一部分。只有在愿意修改本机 Codex 应用，并理解该设置会影响所有桌宠、可能被应用更新覆盖后，才在 Codex 中输入：
+
+```text
+使用 $install-dashu-pet 调整大鼠动画：待机速度与工作动画一致，并在 Codex 思考期间持续播放工作状态。我允许修改本机 Codex 应用。
+```
+
+也可以在已克隆的仓库中手动运行：
 
 ```bash
 python3 install-dashu-pet/scripts/patch_idle_speed.py --apply
