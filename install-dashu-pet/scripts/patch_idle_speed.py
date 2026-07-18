@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""Safely change Codex's built-in idle animation multiplier from 6x to 1x.
+"""Patch Codex pet timing for smooth idle and continuous working animation.
 
 This is an optional macOS runtime patch. It is intentionally separate from
-the Dashu pet installer because the multiplier affects every installed pet.
+the Dashu pet installer because the player behavior affects every installed pet.
 """
 
 from __future__ import annotations
@@ -19,8 +19,38 @@ import tempfile
 
 
 DEFAULT_ASAR = Path("/Applications/ChatGPT.app/Contents/Resources/app.asar")
-SLOW_MARKER = b"I=6,L=[{rowIndex:0,columnIndex:0,frameDurationMs:280}"
-FAST_MARKER = b"I=1,L=[{rowIndex:0,columnIndex:0,frameDurationMs:280}"
+ORIGINAL_DURATIONS = (280, 110, 110, 140, 140, 320)
+SMOOTH_DURATIONS = (167, 167, 167, 167, 167, 167)
+
+
+def idle_table(multiplier: int, durations: tuple[int, ...]) -> bytes:
+    frames = b",".join(
+        f"{{rowIndex:0,columnIndex:{index},frameDurationMs:{duration}}}".encode()
+        for index, duration in enumerate(durations)
+    )
+    return f"I={multiplier},L=[".encode() + frames + b"]"
+
+
+SLOW_TABLE = idle_table(6, ORIGINAL_DURATIONS)
+FAST_UNEVEN_TABLE = idle_table(1, ORIGINAL_DURATIONS)
+SMOOTH_TABLE = idle_table(1, SMOOTH_DURATIONS)
+
+ORIGINAL_SEQUENCE = (
+    b"function A(e,t){let n=z[e];if(t)return{frames:[n[0]],loopStartIndex:null};"
+    b"if(e===`idle`)return{frames:R,loopStartIndex:0};let r=[...n,...n,...n];"
+    b"return{frames:[...r,...R],loopStartIndex:r.length}}"
+)
+CONTINUOUS_RUNNING_CORE = (
+    b"function A(e,t){let n=z[e];return{frames:t?[n[0]]:e==`idle`?R:"
+    b"e[2]==`n`?n:[...n,...n,...n,...R],loopStartIndex:t?null:"
+    b"e==`idle`||e[2]==`n`?0:3*n.length}}"
+)
+CONTINUOUS_RUNNING_SEQUENCE = CONTINUOUS_RUNNING_CORE + b" " * (
+    len(ORIGINAL_SEQUENCE) - len(CONTINUOUS_RUNNING_CORE)
+)
+
+assert len(SLOW_TABLE) == len(FAST_UNEVEN_TABLE) == len(SMOOTH_TABLE)
+assert len(ORIGINAL_SEQUENCE) == len(CONTINUOUS_RUNNING_SEQUENCE)
 
 
 def sha256(path: Path) -> str:
@@ -33,19 +63,41 @@ def sha256(path: Path) -> str:
 
 def inspect(path: Path) -> dict[str, object]:
     data = path.read_bytes()
-    slow_count = data.count(SLOW_MARKER)
-    fast_count = data.count(FAST_MARKER)
-    if slow_count == 1 and fast_count == 0:
-        multiplier: int | None = 6
-    elif slow_count == 0 and fast_count == 1:
-        multiplier = 1
+    table_counts = {
+        "slow_6x": data.count(SLOW_TABLE),
+        "uneven_1x": data.count(FAST_UNEVEN_TABLE),
+        "smooth_1x": data.count(SMOOTH_TABLE),
+    }
+    matched_tables = [name for name, count in table_counts.items() if count == 1]
+    idle_profile = matched_tables[0] if len(matched_tables) == 1 else None
+    multiplier = 6 if idle_profile == "slow_6x" else 1 if idle_profile else None
+    durations = (
+        list(SMOOTH_DURATIONS)
+        if idle_profile == "smooth_1x"
+        else list(ORIGINAL_DURATIONS)
+        if idle_profile in {"slow_6x", "uneven_1x"}
+        else None
+    )
+    original_sequence_count = data.count(ORIGINAL_SEQUENCE)
+    continuous_sequence_count = data.count(CONTINUOUS_RUNNING_SEQUENCE)
+    if original_sequence_count == 1 and continuous_sequence_count == 0:
+        running_continuous: bool | None = False
+    elif original_sequence_count == 0 and continuous_sequence_count == 1:
+        running_continuous = True
     else:
-        multiplier = None
+        running_continuous = None
+    supported = idle_profile is not None and running_continuous is not None
     return {
         "asar_path": str(path),
+        "supported": supported,
+        "idle_profile": idle_profile,
         "multiplier": multiplier,
-        "slow_marker_count": slow_count,
-        "fast_marker_count": fast_count,
+        "idle_frame_durations_ms": durations,
+        "smooth_idle": idle_profile == "smooth_1x",
+        "running_continuous": running_continuous,
+        "table_counts": table_counts,
+        "original_sequence_count": original_sequence_count,
+        "continuous_sequence_count": continuous_sequence_count,
         "sha256": sha256(path),
         "size": path.stat().st_size,
     }
@@ -79,14 +131,14 @@ def atomic_copy(source: Path, target: Path) -> None:
 
 def apply_patch(asar: Path, backups: Path) -> dict[str, object]:
     before = inspect(asar)
-    if before["multiplier"] == 1:
+    if before["smooth_idle"] and before["running_continuous"]:
         return {"status": "already_patched", "verified": True, **before}
-    if before["multiplier"] != 6:
+    if not before["supported"]:
         raise RuntimeError(
-            "Unsupported Codex build: expected exactly one known 6x idle marker"
+            "Unsupported Codex build: expected one known idle table and animation sequence"
         )
 
-    backup = backup_path(backups, "before-idle-1x")
+    backup = backup_path(backups, "before-smooth-idle-running-loop")
     shutil.copy2(asar, backup)
 
     with tempfile.NamedTemporaryFile(
@@ -96,18 +148,31 @@ def apply_patch(asar: Path, backups: Path) -> dict[str, object]:
     try:
         shutil.copy2(asar, staged)
         data = staged.read_bytes()
-        offset = data.find(SLOW_MARKER)
-        if offset < 0 or data.count(SLOW_MARKER) != 1:
-            raise RuntimeError("Patch target changed while preparing the update")
-        # The replacement has exactly the same length, so the ASAR header and
-        # every file offset remain unchanged. Only the multiplier byte changes.
-        with staged.open("r+b") as handle:
-            handle.seek(offset + 2)
-            handle.write(b"1")
+        table_by_profile = {
+            "slow_6x": SLOW_TABLE,
+            "uneven_1x": FAST_UNEVEN_TABLE,
+            "smooth_1x": SMOOTH_TABLE,
+        }
+        current_table = table_by_profile[str(before["idle_profile"])]
+        if current_table != SMOOTH_TABLE:
+            if data.count(current_table) != 1:
+                raise RuntimeError("Idle timing target changed while preparing the update")
+            data = data.replace(current_table, SMOOTH_TABLE, 1)
+        if not before["running_continuous"]:
+            if data.count(ORIGINAL_SEQUENCE) != 1:
+                raise RuntimeError("Running sequence target changed while preparing the update")
+            data = data.replace(ORIGINAL_SEQUENCE, CONTINUOUS_RUNNING_SEQUENCE, 1)
+        # Both replacements are equal-length, preserving the ASAR header and offsets.
+        with staged.open("wb") as handle:
+            handle.write(data)
             handle.flush()
             os.fsync(handle.fileno())
         staged_result = inspect(staged)
-        if staged_result["multiplier"] != 1 or staged_result["size"] != before["size"]:
+        if (
+            not staged_result["smooth_idle"]
+            or not staged_result["running_continuous"]
+            or staged_result["size"] != before["size"]
+        ):
             raise RuntimeError("Staged patch failed verification")
         os.replace(staged, asar)
     except Exception:
@@ -115,7 +180,7 @@ def apply_patch(asar: Path, backups: Path) -> dict[str, object]:
         raise
 
     after = inspect(asar)
-    if after["multiplier"] != 1:
+    if not after["smooth_idle"] or not after["running_continuous"]:
         atomic_copy(backup, asar)
         raise RuntimeError("Installed patch failed verification; original restored")
     return {
@@ -131,13 +196,13 @@ def restore(asar: Path, backup: Path, backups: Path) -> dict[str, object]:
     if not backup.is_file():
         raise RuntimeError(f"Backup does not exist: {backup}")
     backup_state = inspect(backup)
-    if backup_state["multiplier"] != 6:
-        raise RuntimeError("Selected backup is not a verified 6x Codex archive")
+    if not backup_state["supported"]:
+        raise RuntimeError("Selected backup is not a recognized Codex archive")
     rollback = backup_path(backups, "before-restore")
     shutil.copy2(asar, rollback)
     atomic_copy(backup, asar)
     result = inspect(asar)
-    if result["multiplier"] != 6:
+    if result["sha256"] != backup_state["sha256"]:
         atomic_copy(rollback, asar)
         raise RuntimeError("Restore failed verification; previous archive restored")
     return {
@@ -150,7 +215,7 @@ def restore(asar: Path, backup: Path, backups: Path) -> dict[str, object]:
 
 def main() -> int:
     parser = argparse.ArgumentParser(
-        description="Patch Codex's macOS idle animation multiplier from 6x to 1x"
+        description="Patch Codex for smooth 167ms idle frames and continuous working animation"
     )
     action = parser.add_mutually_exclusive_group(required=True)
     action.add_argument("--apply", action="store_true")
@@ -174,16 +239,20 @@ def main() -> int:
 
     if args.verify:
         state = inspect(asar)
-        state.update(status="verified" if state["multiplier"] in {1, 6} else "unsupported")
-        state["verified"] = state["multiplier"] in {1, 6}
+        fully_patched = bool(state["smooth_idle"] and state["running_continuous"])
+        state.update(
+            status="verified" if fully_patched else "not_patched" if state["supported"] else "unsupported",
+            verified=fully_patched,
+        )
         print(json.dumps(state, ensure_ascii=False, indent=2))
-        return 0 if state["verified"] else 1
+        return 0 if fully_patched else 1
     if args.restore:
         result = restore(asar, Path(args.restore).expanduser().resolve(), backups)
     else:
         result = apply_patch(asar, backups)
     result["warning"] = (
-        "This modifies a sealed application resource, affects every pet, may "
+        "This modifies a sealed application resource, makes idle timing uniform, "
+        "keeps running animations active until state changes, affects every pet, may "
         "invalidate the app's code-signature assessment, and can be overwritten "
         "by a Codex update. Keep the reported backup."
     )

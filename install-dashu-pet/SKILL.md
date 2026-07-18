@@ -35,9 +35,9 @@ Install the exact approved Dashu pet package bundled with this skill. Do not reg
 
 6. Tell the user to refresh or restart Codex if Dashu does not immediately appear in the pet picker.
 
-## Optional Idle-Speed Patch
+## Optional Animation-Runtime Patch
 
-Codex normally multiplies the idle row's frame durations by `6`, which is suitable for subtle breathing animations but makes Dashu's dance idle look unusually slow. This patch is optional and must never run as part of ordinary pet installation.
+Codex normally multiplies the idle row's uneven frame durations by `6`, which makes Dashu's dance idle slow and visibly jerky. Non-idle states also play three times and then fall back to idle, so Dashu stops showing the working animation even while a task remains active. This patch is optional and must never run as part of ordinary pet installation.
 
 Only after the user explicitly asks to speed up idle playback and accepts that the change affects every pet, modifies the signed Codex application, and may be overwritten by an app update, run:
 
@@ -46,9 +46,9 @@ python3 <skill-dir>/scripts/patch_idle_speed.py --apply
 python3 <skill-dir>/scripts/patch_idle_speed.py --verify
 ```
 
-The patch changes one equal-length byte sequence inside the macOS `app.asar`, preserves the archive header and offsets, and creates a timestamped backup under `~/.codex/backups/chatgpt-app/`. Report that backup path. Tell the user to restart Codex to load the new multiplier.
+The patch makes all six idle frames `167ms`, changes the multiplier to `1`, and loops `running`, `running-left`, and `running-right` for as long as their state remains active. It uses equal-length replacements inside the macOS `app.asar`, preserves the archive header and offsets, and creates a timestamped backup under `~/.codex/backups/chatgpt-app/`. Report that backup path. Tell the user to restart Codex to load the new runtime behavior.
 
-To restore the original `6x` multiplier, use the exact backup reported by the apply command:
+To restore the previous runtime behavior, use the exact backup reported by the apply command:
 
 ```bash
 python3 <skill-dir>/scripts/patch_idle_speed.py --restore /absolute/path/to/backup/app.asar

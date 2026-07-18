@@ -27,16 +27,18 @@ Skill 安装完成后，新建一个 Codex 任务并输入：
 
 如果安装后没有立即显示，请刷新或重新启动 Codex。
 
-## 可选：让舞动待机恢复原速
+## 可选：平滑待机并持续显示工作状态
 
-Codex 默认会把待机动画的帧时长放大 `6` 倍，因此大鼠的舞动待机一轮约需 6.6 秒。确认愿意修改本机 Codex 应用、并理解该设置会影响所有桌宠后，可运行：
+Codex 默认会把待机动画的帧时长放大 `6` 倍，而且六帧本身使用不均匀的 `280、110、110、140、140、320ms`，因此大鼠的舞动待机会又慢又顿。任务执行动画默认播放三轮后还会回到待机，即使任务仍在运行。
+
+确认愿意修改本机 Codex 应用、并理解该设置会影响所有桌宠后，可运行：
 
 ```bash
 python3 install-dashu-pet/scripts/patch_idle_speed.py --apply
 python3 install-dashu-pet/scripts/patch_idle_speed.py --verify
 ```
 
-补丁把待机倍率从 `6` 改成 `1`，会先在 `~/.codex/backups/chatgpt-app/` 备份原始 `app.asar`。修改后需要重启 Codex。
+补丁会把六个待机帧统一为 `167ms`、把倍率改成 `1`，并让工作动画在任务运行期间持续循环，不再自动切回待机。执行前会在 `~/.codex/backups/chatgpt-app/` 备份原始 `app.asar`。修改后需要重启 Codex。
 
 恢复时使用应用补丁命令返回的备份路径：
 
