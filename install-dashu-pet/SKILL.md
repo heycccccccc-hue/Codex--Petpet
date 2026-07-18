@@ -46,7 +46,7 @@ python3 <skill-dir>/scripts/patch_idle_speed.py --apply
 python3 <skill-dir>/scripts/patch_idle_speed.py --verify
 ```
 
-The patch makes all six idle frames `167ms`, changes the multiplier to `1`, and loops `running`, `running-left`, and `running-right` for as long as their state remains active. It uses equal-length replacements inside the macOS `app.asar`, preserves the archive header and offsets, and creates a timestamped backup under `~/.codex/backups/chatgpt-app/`. Report that backup path. Tell the user to restart Codex to load the new runtime behavior.
+The patch makes idle use the same cadence as the working row (`120ms` for the first five frames and `220ms` for the last), changes the multiplier to `1`, and loops `running`, `running-left`, and `running-right` for as long as their state remains active. The app maps an active thinking notification to `running`, so this keeps the work row visible until the task leaves that state. It uses equal-length replacements inside the macOS `app.asar`, preserves the archive header and offsets, and creates a timestamped backup under `~/.codex/backups/chatgpt-app/`. Report that backup path. Tell the user to restart Codex to load the new runtime behavior.
 
 To restore the previous runtime behavior, use the exact backup reported by the apply command:
 

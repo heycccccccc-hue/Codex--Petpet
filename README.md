@@ -38,7 +38,7 @@ python3 install-dashu-pet/scripts/patch_idle_speed.py --apply
 python3 install-dashu-pet/scripts/patch_idle_speed.py --verify
 ```
 
-补丁会把六个待机帧统一为 `167ms`、把倍率改成 `1`，并让工作动画在任务运行期间持续循环，不再自动切回待机。执行前会在 `~/.codex/backups/chatgpt-app/` 备份原始 `app.asar`。修改后需要重启 Codex。
+补丁会把待机改成与工作动画相同的节奏（前五帧 `120ms`、收尾帧 `220ms`）、把倍率改成 `1`，并让工作动画在任务运行/思考期间持续循环，不再自动切回待机。执行前会在 `~/.codex/backups/chatgpt-app/` 备份原始 `app.asar`。修改后需要重启 Codex。
 
 恢复时使用应用补丁命令返回的备份路径：
 

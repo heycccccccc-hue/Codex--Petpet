@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Patch Codex pet timing for smooth idle and continuous working animation.
+"""Patch Codex pet timing to match working cadence and loop work continuously.
 
 This is an optional macOS runtime patch. It is intentionally separate from
 the Dashu pet installer because the player behavior affects every installed pet.
@@ -20,7 +20,8 @@ import tempfile
 
 DEFAULT_ASAR = Path("/Applications/ChatGPT.app/Contents/Resources/app.asar")
 ORIGINAL_DURATIONS = (280, 110, 110, 140, 140, 320)
-SMOOTH_DURATIONS = (167, 167, 167, 167, 167, 167)
+LEGACY_SMOOTH_DURATIONS = (167, 167, 167, 167, 167, 167)
+MATCH_WORK_DURATIONS = (120, 120, 120, 120, 120, 220)
 
 
 def idle_table(multiplier: int, durations: tuple[int, ...]) -> bytes:
@@ -33,7 +34,8 @@ def idle_table(multiplier: int, durations: tuple[int, ...]) -> bytes:
 
 SLOW_TABLE = idle_table(6, ORIGINAL_DURATIONS)
 FAST_UNEVEN_TABLE = idle_table(1, ORIGINAL_DURATIONS)
-SMOOTH_TABLE = idle_table(1, SMOOTH_DURATIONS)
+LEGACY_SMOOTH_TABLE = idle_table(1, LEGACY_SMOOTH_DURATIONS)
+MATCH_WORK_TABLE = idle_table(1, MATCH_WORK_DURATIONS)
 
 ORIGINAL_SEQUENCE = (
     b"function A(e,t){let n=z[e];if(t)return{frames:[n[0]],loopStartIndex:null};"
@@ -49,7 +51,12 @@ CONTINUOUS_RUNNING_SEQUENCE = CONTINUOUS_RUNNING_CORE + b" " * (
     len(ORIGINAL_SEQUENCE) - len(CONTINUOUS_RUNNING_CORE)
 )
 
-assert len(SLOW_TABLE) == len(FAST_UNEVEN_TABLE) == len(SMOOTH_TABLE)
+assert (
+    len(SLOW_TABLE)
+    == len(FAST_UNEVEN_TABLE)
+    == len(LEGACY_SMOOTH_TABLE)
+    == len(MATCH_WORK_TABLE)
+)
 assert len(ORIGINAL_SEQUENCE) == len(CONTINUOUS_RUNNING_SEQUENCE)
 
 
@@ -66,14 +73,17 @@ def inspect(path: Path) -> dict[str, object]:
     table_counts = {
         "slow_6x": data.count(SLOW_TABLE),
         "uneven_1x": data.count(FAST_UNEVEN_TABLE),
-        "smooth_1x": data.count(SMOOTH_TABLE),
+        "legacy_smooth_1x": data.count(LEGACY_SMOOTH_TABLE),
+        "match_work_1x": data.count(MATCH_WORK_TABLE),
     }
     matched_tables = [name for name, count in table_counts.items() if count == 1]
     idle_profile = matched_tables[0] if len(matched_tables) == 1 else None
     multiplier = 6 if idle_profile == "slow_6x" else 1 if idle_profile else None
     durations = (
-        list(SMOOTH_DURATIONS)
-        if idle_profile == "smooth_1x"
+        list(MATCH_WORK_DURATIONS)
+        if idle_profile == "match_work_1x"
+        else list(LEGACY_SMOOTH_DURATIONS)
+        if idle_profile == "legacy_smooth_1x"
         else list(ORIGINAL_DURATIONS)
         if idle_profile in {"slow_6x", "uneven_1x"}
         else None
@@ -93,7 +103,7 @@ def inspect(path: Path) -> dict[str, object]:
         "idle_profile": idle_profile,
         "multiplier": multiplier,
         "idle_frame_durations_ms": durations,
-        "smooth_idle": idle_profile == "smooth_1x",
+        "idle_matches_work": idle_profile == "match_work_1x",
         "running_continuous": running_continuous,
         "table_counts": table_counts,
         "original_sequence_count": original_sequence_count,
@@ -131,14 +141,14 @@ def atomic_copy(source: Path, target: Path) -> None:
 
 def apply_patch(asar: Path, backups: Path) -> dict[str, object]:
     before = inspect(asar)
-    if before["smooth_idle"] and before["running_continuous"]:
+    if before["idle_matches_work"] and before["running_continuous"]:
         return {"status": "already_patched", "verified": True, **before}
     if not before["supported"]:
         raise RuntimeError(
             "Unsupported Codex build: expected one known idle table and animation sequence"
         )
 
-    backup = backup_path(backups, "before-smooth-idle-running-loop")
+    backup = backup_path(backups, "before-match-work-idle-running-loop")
     shutil.copy2(asar, backup)
 
     with tempfile.NamedTemporaryFile(
@@ -151,13 +161,14 @@ def apply_patch(asar: Path, backups: Path) -> dict[str, object]:
         table_by_profile = {
             "slow_6x": SLOW_TABLE,
             "uneven_1x": FAST_UNEVEN_TABLE,
-            "smooth_1x": SMOOTH_TABLE,
+            "legacy_smooth_1x": LEGACY_SMOOTH_TABLE,
+            "match_work_1x": MATCH_WORK_TABLE,
         }
         current_table = table_by_profile[str(before["idle_profile"])]
-        if current_table != SMOOTH_TABLE:
+        if current_table != MATCH_WORK_TABLE:
             if data.count(current_table) != 1:
                 raise RuntimeError("Idle timing target changed while preparing the update")
-            data = data.replace(current_table, SMOOTH_TABLE, 1)
+            data = data.replace(current_table, MATCH_WORK_TABLE, 1)
         if not before["running_continuous"]:
             if data.count(ORIGINAL_SEQUENCE) != 1:
                 raise RuntimeError("Running sequence target changed while preparing the update")
@@ -169,7 +180,7 @@ def apply_patch(asar: Path, backups: Path) -> dict[str, object]:
             os.fsync(handle.fileno())
         staged_result = inspect(staged)
         if (
-            not staged_result["smooth_idle"]
+            not staged_result["idle_matches_work"]
             or not staged_result["running_continuous"]
             or staged_result["size"] != before["size"]
         ):
@@ -180,7 +191,7 @@ def apply_patch(asar: Path, backups: Path) -> dict[str, object]:
         raise
 
     after = inspect(asar)
-    if not after["smooth_idle"] or not after["running_continuous"]:
+    if not after["idle_matches_work"] or not after["running_continuous"]:
         atomic_copy(backup, asar)
         raise RuntimeError("Installed patch failed verification; original restored")
     return {
@@ -215,7 +226,7 @@ def restore(asar: Path, backup: Path, backups: Path) -> dict[str, object]:
 
 def main() -> int:
     parser = argparse.ArgumentParser(
-        description="Patch Codex for smooth 167ms idle frames and continuous working animation"
+        description="Patch Codex so idle matches work timing and work loops continuously"
     )
     action = parser.add_mutually_exclusive_group(required=True)
     action.add_argument("--apply", action="store_true")
@@ -239,7 +250,7 @@ def main() -> int:
 
     if args.verify:
         state = inspect(asar)
-        fully_patched = bool(state["smooth_idle"] and state["running_continuous"])
+        fully_patched = bool(state["idle_matches_work"] and state["running_continuous"])
         state.update(
             status="verified" if fully_patched else "not_patched" if state["supported"] else "unsupported",
             verified=fully_patched,
@@ -251,7 +262,7 @@ def main() -> int:
     else:
         result = apply_patch(asar, backups)
     result["warning"] = (
-        "This modifies a sealed application resource, makes idle timing uniform, "
+        "This modifies a sealed application resource, matches idle timing to work, "
         "keeps running animations active until state changes, affects every pet, may "
         "invalidate the app's code-signature assessment, and can be overwritten "
         "by a Codex update. Keep the reported backup."
